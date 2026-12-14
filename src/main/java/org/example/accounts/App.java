@@ -17,7 +17,8 @@ public class App {
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
 
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
-        server.createContext("/api/accounts", new AccountHandler(new AccountRepository(), createMapper()));
+        server.createContext("/api/accounts", new AccountHandler(
+                new AccountRepository(new TransactionRepository()), createMapper()));
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
 

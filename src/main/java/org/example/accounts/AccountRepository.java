@@ -17,6 +17,11 @@ public class AccountRepository {
 
     private final Map<Long, Account> accounts = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);
+    private final TransactionRepository transactions;
+
+    public AccountRepository(TransactionRepository transactions) {
+        this.transactions = transactions;
+    }
 
     public List<Account> findAll() {
         return new ArrayList<>(accounts.values());
@@ -44,7 +49,9 @@ public class AccountRepository {
     }
 
     /**
-     * Moves {@code amount} from one account to another.
+     * Moves {@code amount} from one account to another and stores the transaction.
+     * The transaction is stored before the balances change, so if storing it fails,
+     * no money moves; a failed transfer stores no transaction.
      *
      * @return the source and destination accounts with their new balances, in that order
      * @throws TransferException 404 if an account is missing, 409 if funds are insufficient
@@ -60,6 +67,7 @@ public class AccountRepository {
 
         Account newFrom = new Account(from.id(), from.owner(), from.balance().subtract(amount), from.createdAt());
         Account newTo = new Account(to.id(), to.owner(), to.balance().add(amount), to.createdAt());
+        transactions.record(fromId, toId, amount);
         accounts.put(fromId, newFrom);
         accounts.put(toId, newTo);
         return List.of(newFrom, newTo);
