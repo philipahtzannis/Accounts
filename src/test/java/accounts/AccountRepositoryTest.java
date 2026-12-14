@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

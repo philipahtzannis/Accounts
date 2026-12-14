@@ -86,7 +86,7 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.5.0</version>
         <configuration>
-          <mainClass>org.example.accounts.App</mainClass>
+          <mainClass>accounts.App</mainClass>
           <!-- "compile" includes system-scoped jars such as H2; "runtime" would leave it out -->
           <classpathScope>compile</classpathScope>
         </configuration>

@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -14,9 +14,9 @@ public class TransferService {
 
     private final Database db;
     private final AccountRepository accounts;
-    private final TransactionRepository transactions;
+    private final TransferRepository transactions;
 
-    public TransferService(Database db, AccountRepository accounts, TransactionRepository transactions) {
+    public TransferService(Database db, AccountRepository accounts, TransferRepository transactions) {
         this.db = db;
         this.accounts = accounts;
         this.transactions = transactions;
@@ -40,12 +40,12 @@ public class TransferService {
             try {
                 List<Account> result = accounts.transfer(c, request.fromAccountId(), request.toAccountId(),
                         BigDecimal.valueOf(request.amount()));
-                transactions.record(c, request, Transaction.Result.SUCCESS, 200, null);
+                transactions.record(c, request, Transfer.Result.SUCCESS, 200, null);
                 c.commit();
                 return result;
             } catch (TransferException e) {
                 c.rollback();
-                transactions.record(c, request, Transaction.Result.FAILED, e.status(), e.getMessage());
+                transactions.record(c, request, Transfer.Result.FAILED, e.status(), e.getMessage());
                 c.commit();
                 throw e;
             } catch (SQLException | RuntimeException e) {
@@ -85,7 +85,7 @@ public class TransferService {
     /** Logs a failed call in its own database transaction. */
     private void logFailure(TransferRequest request, int status, String message) {
         try (Connection c = db.getConnection()) {
-            transactions.record(c, request, Transaction.Result.FAILED, status, message);
+            transactions.record(c, request, Transfer.Result.FAILED, status, message);
         } catch (SQLException e) {
             throw new DatabaseException("Could not log transfer", e);
         }

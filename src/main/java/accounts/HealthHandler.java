@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;

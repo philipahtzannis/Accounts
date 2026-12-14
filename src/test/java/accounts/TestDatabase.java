@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import java.sql.Connection;
 import java.sql.SQLException;

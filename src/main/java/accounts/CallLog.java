@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

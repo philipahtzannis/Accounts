@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,12 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class TransactionRepositoryTest {
 
     private Database db;
-    private TransactionRepository transactions;
+    private TransferRepository transactions;
 
     @BeforeEach
     void setUp() {
         db = TestDatabase.create();
-        transactions = new TransactionRepository(db);
+        transactions = new TransferRepository(db);
     }
 
     @AfterEach
@@ -34,7 +34,7 @@ class TransactionRepositoryTest {
         TestDatabase.destroy(db);
     }
 
-    private void record(TransferRequest request, Transaction.Result result, int status, String message)
+    private void record(TransferRequest request, Transfer.Result result, int status, String message)
             throws Exception {
         try (Connection c = db.getConnection()) {
             transactions.record(c, request, result, status, message);
@@ -45,14 +45,14 @@ class TransactionRepositoryTest {
     void storesSuccessfulTransfer() throws Exception {
         Instant before = Instant.now().minusSeconds(1);
 
-        record(new TransferRequest(1L, 2L, 25.5), Transaction.Result.SUCCESS, 200, null);
+        record(new TransferRequest(1L, 2L, 25.5), Transfer.Result.SUCCESS, 200, null);
 
-        Transaction tx = transactions.findAll().get(0);
+        Transfer tx = transactions.findAll().get(0);
         assertEquals(1L, tx.id());
         assertEquals(1L, tx.fromAccountId());
         assertEquals(2L, tx.toAccountId());
         assertEquals(25.5, tx.amount());
-        assertEquals(Transaction.Result.SUCCESS, tx.result());
+        assertEquals(Transfer.Result.SUCCESS, tx.result());
         assertEquals(200, tx.httpStatus());
         assertNull(tx.message());
         assertFalse(tx.createdAt().isBefore(before));
@@ -60,32 +60,32 @@ class TransactionRepositoryTest {
 
     @Test
     void storesFailedTransferWithMissingFields() throws Exception {
-        record(new TransferRequest(1L, null, null), Transaction.Result.FAILED, 400, "fields missing");
-        record(null, Transaction.Result.FAILED, 400, "Invalid JSON");
+        record(new TransferRequest(1L, null, null), Transfer.Result.FAILED, 400, "fields missing");
+        record(null, Transfer.Result.FAILED, 400, "Invalid JSON");
 
-        List<Transaction> all = transactions.findAll();
+        List<Transfer> all = transactions.findAll();
         assertEquals(2, all.size());
         assertEquals(1L, all.get(0).fromAccountId());
         assertNull(all.get(0).toAccountId());
         assertNull(all.get(0).amount());
         assertEquals("fields missing", all.get(0).message());
         assertNull(all.get(1).fromAccountId());
-        assertEquals(Transaction.Result.FAILED, all.get(1).result());
+        assertEquals(Transfer.Result.FAILED, all.get(1).result());
     }
 
     @Test
     void longMessagesAreCut() throws Exception {
-        record(null, Transaction.Result.FAILED, 400, "x".repeat(5000));
+        record(null, Transfer.Result.FAILED, 400, "x".repeat(5000));
 
         assertEquals(1000, transactions.findAll().get(0).message().length());
     }
 
     @Test
     void findAllReturnsOldestFirst() throws Exception {
-        record(new TransferRequest(1L, 2L, 1.0), Transaction.Result.SUCCESS, 200, null);
-        record(new TransferRequest(2L, 1L, 2.0), Transaction.Result.FAILED, 409, "no money");
+        record(new TransferRequest(1L, 2L, 1.0), Transfer.Result.SUCCESS, 200, null);
+        record(new TransferRequest(2L, 1L, 2.0), Transfer.Result.FAILED, 409, "no money");
 
-        assertEquals(List.of(1L, 2L), transactions.findAll().stream().map(Transaction::id).toList());
+        assertEquals(List.of(1L, 2L), transactions.findAll().stream().map(Transfer::id).toList());
     }
 
     @Test
@@ -106,7 +106,7 @@ class TransactionRepositoryTest {
         // Opening it twice: the first run renames, the second must not fail
         for (int run = 0; run < 2; run++) {
             try (Database migrated = new Database(url)) {
-                List<Transaction> rows = new TransactionRepository(migrated).findAll();
+                List<Transfer> rows = new TransferRepository(migrated).findAll();
                 assertEquals(1, rows.size(), "the old row is kept");
                 assertEquals(25.5, rows.get(0).amount());
 

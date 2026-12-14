@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 /** Body of POST /api/accounts/transfer. */
 public record TransferRequest(Long fromAccountId, Long toAccountId, Double amount) {

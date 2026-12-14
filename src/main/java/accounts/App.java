@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -21,7 +21,7 @@ public class App {
 
         Database db = new Database(dbUrl);
         AccountRepository accounts = new AccountRepository(db);
-        TransferService transfers = new TransferService(db, accounts, new TransactionRepository(db));
+        TransferService transfers = new TransferService(db, accounts, new TransferRepository(db));
         String logFile = System.getenv().getOrDefault("LOG_FILE", CallLog.DEFAULT_FILE);
         CallLog callLog = new CallLog(Path.of(logFile));
 

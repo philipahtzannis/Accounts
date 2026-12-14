@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 /** A transfer that cannot be carried out; {@code status} is the HTTP status to answer with. */
 public class TransferException extends RuntimeException {

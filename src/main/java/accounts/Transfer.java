@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import java.time.Instant;
 
@@ -6,7 +6,7 @@ import java.time.Instant;
  * One TRANSFER call and its result, as stored in the {@code transfers} table.
  * The request fields are null when the call didn't include them.
  */
-public record Transaction(
+public record Transfer(
         long id,
         Long fromAccountId,
         Long toAccountId,

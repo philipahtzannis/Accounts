@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +30,7 @@ class TransferServiceTest {
 
     private Database db;
     private AccountRepository accounts;
-    private TransactionRepository transactions;
+    private TransferRepository transactions;
     private TransferService service;
 
     private long alice;
@@ -40,7 +40,7 @@ class TransferServiceTest {
     void setUp() {
         db = TestDatabase.create();
         accounts = new AccountRepository(db);
-        transactions = new TransactionRepository(db);
+        transactions = new TransferRepository(db);
         service = new TransferService(db, accounts, transactions);
 
         alice = accounts.create(new Account(null, "Alice", new BigDecimal("100"), null)).id();
@@ -62,15 +62,15 @@ class TransferServiceTest {
     }
 
     /** Asserts that the request failed with {@code status}, and that the failure was logged. */
-    private Transaction assertFailedAndLogged(TransferRequest request, int status, String message) {
+    private Transfer assertFailedAndLogged(TransferRequest request, int status, String message) {
         TransferException e = assertThrows(TransferException.class, () -> service.transfer(request));
         assertEquals(status, e.status());
         assertEquals(message, e.getMessage());
 
-        List<Transaction> log = transactions.findAll();
+        List<Transfer> log = transactions.findAll();
         assertEquals(1, log.size(), "exactly one transaction is logged per call");
-        Transaction tx = log.get(0);
-        assertEquals(Transaction.Result.FAILED, tx.result());
+        Transfer tx = log.get(0);
+        assertEquals(Transfer.Result.FAILED, tx.result());
         assertEquals(status, tx.httpStatus());
         assertEquals(message, tx.message());
         return tx;
@@ -85,13 +85,13 @@ class TransferServiceTest {
         assertEquals(0, new BigDecimal("74.50").compareTo(result.get(0).balance()));
         assertBalances("74.50", "25.50");
 
-        List<Transaction> log = transactions.findAll();
+        List<Transfer> log = transactions.findAll();
         assertEquals(1, log.size());
-        Transaction tx = log.get(0);
+        Transfer tx = log.get(0);
         assertEquals(alice, tx.fromAccountId());
         assertEquals(bob, tx.toAccountId());
         assertEquals(25.5, tx.amount());
-        assertEquals(Transaction.Result.SUCCESS, tx.result());
+        assertEquals(Transfer.Result.SUCCESS, tx.result());
         assertEquals(200, tx.httpStatus());
         assertNull(tx.message());
     }
@@ -103,8 +103,8 @@ class TransferServiceTest {
         service.transfer(new TransferRequest(bob, alice, 4.0));
 
         assertEquals(
-                List.of(Transaction.Result.SUCCESS, Transaction.Result.FAILED, Transaction.Result.SUCCESS),
-                transactions.findAll().stream().map(Transaction::result).toList());
+                List.of(Transfer.Result.SUCCESS, Transfer.Result.FAILED, Transfer.Result.SUCCESS),
+                transactions.findAll().stream().map(Transfer::result).toList());
         assertBalances("94", "6");
     }
 
@@ -112,7 +112,7 @@ class TransferServiceTest {
 
     @Test
     void insufficientFundsIsLogged() {
-        Transaction tx = assertFailedAndLogged(new TransferRequest(alice, bob, 100.01), 409,
+        Transfer tx = assertFailedAndLogged(new TransferRequest(alice, bob, 100.01), 409,
                 "Insufficient funds in account " + alice);
 
         assertEquals(100.01, tx.amount());
@@ -121,7 +121,7 @@ class TransferServiceTest {
 
     @Test
     void unknownAccountIsLogged() {
-        Transaction tx = assertFailedAndLogged(new TransferRequest(alice, 99L, 1.0), 404, "Account 99 not found");
+        Transfer tx = assertFailedAndLogged(new TransferRequest(alice, 99L, 1.0), 404, "Account 99 not found");
 
         assertEquals(99L, tx.toAccountId());
         assertBalances("100", "0");
@@ -129,7 +129,7 @@ class TransferServiceTest {
 
     @Test
     void missingFieldIsLogged() {
-        Transaction tx = assertFailedAndLogged(new TransferRequest(alice, null, 5.0), 400,
+        Transfer tx = assertFailedAndLogged(new TransferRequest(alice, null, 5.0), 400,
                 "'fromAccountId', 'toAccountId' and 'amount' are required");
 
         assertEquals(alice, tx.fromAccountId());
@@ -166,8 +166,8 @@ class TransferServiceTest {
     void unreadableRequestIsLogged() {
         service.recordUnreadableRequest("Invalid JSON: oops");
 
-        Transaction tx = transactions.findAll().get(0);
-        assertEquals(Transaction.Result.FAILED, tx.result());
+        Transfer tx = transactions.findAll().get(0);
+        assertEquals(Transfer.Result.FAILED, tx.result());
         assertEquals(400, tx.httpStatus());
         assertEquals("Invalid JSON: oops", tx.message());
         assertNull(tx.fromAccountId());
@@ -178,18 +178,18 @@ class TransferServiceTest {
     @Test
     void ifLoggingTheSuccessFailsTheTransferIsUndoneAndLoggedAsFailed() throws SQLException {
         // A spy on the real log store: saving the SUCCESS row fails, everything else works
-        TransactionRepository flaky = spy(transactions);
+        TransferRepository flaky = spy(transactions);
         doThrow(new SQLException("disk full"))
-                .when(flaky).record(any(), any(), eq(Transaction.Result.SUCCESS), anyInt(), any());
+                .when(flaky).record(any(), any(), eq(Transfer.Result.SUCCESS), anyInt(), any());
         doCallRealMethod()
-                .when(flaky).record(any(), any(), eq(Transaction.Result.FAILED), anyInt(), any());
+                .when(flaky).record(any(), any(), eq(Transfer.Result.FAILED), anyInt(), any());
         TransferService service = new TransferService(db, accounts, flaky);
 
         assertThrows(DatabaseException.class, () -> service.transfer(new TransferRequest(alice, bob, 25.0)));
 
         assertBalances("100", "0");
-        Transaction tx = transactions.findAll().get(0);
-        assertEquals(Transaction.Result.FAILED, tx.result());
+        Transfer tx = transactions.findAll().get(0);
+        assertEquals(Transfer.Result.FAILED, tx.result());
         assertEquals(500, tx.httpStatus());
         assertTrue(tx.message().contains("disk full"), tx.message());
     }
@@ -214,14 +214,14 @@ class TransferServiceTest {
 
         assertEquals(0, new BigDecimal("200").compareTo(balanceOf(alice).add(balanceOf(bob))),
                 "no money is created or lost");
-        List<Transaction> log = transactions.findAll();
+        List<Transfer> log = transactions.findAll();
         assertEquals(calls, log.size(), "every call is logged");
         assertTrue(log.stream().noneMatch(tx -> tx.httpStatus() == 500), "no lock timeouts or other errors");
 
         // Replaying the successful transactions must give the final balances
         BigDecimal replayedAlice = new BigDecimal("100");
-        for (Transaction tx : log) {
-            if (tx.result() != Transaction.Result.SUCCESS) continue;
+        for (Transfer tx : log) {
+            if (tx.result() != Transfer.Result.SUCCESS) continue;
             BigDecimal amount = BigDecimal.valueOf(tx.amount());
             replayedAlice = tx.fromAccountId() == alice ? replayedAlice.subtract(amount) : replayedAlice.add(amount);
         }

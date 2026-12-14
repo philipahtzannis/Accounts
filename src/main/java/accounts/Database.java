@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import org.h2.jdbcx.JdbcConnectionPool;
 

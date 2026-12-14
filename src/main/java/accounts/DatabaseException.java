@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 /** Unchecked wrapper for {@link java.sql.SQLException}. */
 public class DatabaseException extends RuntimeException {

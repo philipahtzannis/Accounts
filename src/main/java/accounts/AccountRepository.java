@@ -1,4 +1,4 @@
-package org.example.accounts;
+package accounts;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
