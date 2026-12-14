@@ -4,13 +4,14 @@ info:
   description: Create accounts, list them, and transfer money between them.
   version: 1.0.0
 servers:
-  - url: http://localhost:8080
-    description: Local development server
+  - url: /
+    description: The server this document is served from
 tags:
   - name: Accounts
+  - name: Health
 
 paths:
-  /api/accounts:
+  /api/accounts/create:
     post:
       tags: [Accounts]
       operationId: createAccount
@@ -33,7 +34,7 @@ paths:
                 $ref: '#/components/schemas/Account'
         '400':
           $ref: '#/components/responses/BadRequest'
-
+  /api/accounts/list:
     get:
       tags: [Accounts]
       operationId: listAccounts
@@ -53,7 +54,10 @@ paths:
       tags: [Accounts]
       operationId: transfer
       summary: Transfer money between two accounts
-      description: Moves `amount` from the account `fromAccountId` to the account `toAccountId`.
+      description: |
+        Moves `amount` from the account `fromAccountId` to the account `toAccountId`.
+        Every call, successful or not, is stored in the `transfers` table with its result,
+        HTTP status and error message. `amount` can have at most 2 decimals.
       requestBody:
         required: true
         content:
@@ -95,6 +99,20 @@ paths:
               example:
                 status: 409
                 error: Insufficient funds in account 1
+
+  /api/healthcheck:
+    get:
+      tags: [Health]
+      operationId: healthcheck
+      summary: Check that the server is running
+      description: Returns the server's current time.
+      responses:
+        '200':
+          description: The server is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
 
 components:
   schemas:
@@ -148,6 +166,18 @@ components:
           type: string
           format: date-time
           example: '2026-12-14T11:17:47Z'
+
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          example: UP
+        timestamp:
+          type: string
+          format: date-time
+          description: The server's current time, in UTC
+          example: '2026-12-14T13:05:42.123456Z'
 
     Error:
       type: object

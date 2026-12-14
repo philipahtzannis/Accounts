@@ -1,65 +1,115 @@
 package org.example.accounts;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Thread-safe in-memory store. Swap for a database later.
- * Writes are synchronized so a transfer's debit and credit happen together.
- */
+/** Accounts, stored in the {@code accounts} table. */
 public class AccountRepository {
 
-    private final Map<Long, Account> accounts = new ConcurrentHashMap<>();
-    private final AtomicLong nextId = new AtomicLong(1);
-    private final TransactionRepository transactions;
+    private static final String COLUMNS = "id, owner, balance, created_at";
 
-    public AccountRepository(TransactionRepository transactions) {
-        this.transactions = transactions;
+    private final Database db;
+
+    public AccountRepository(Database db) {
+        this.db = db;
     }
 
     public List<Account> findAll() {
-        return new ArrayList<>(accounts.values());
+        try (Connection c = db.getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT " + COLUMNS + " FROM accounts ORDER BY id");
+             ResultSet rs = ps.executeQuery()) {
+            List<Account> result = new ArrayList<>();
+            while (rs.next()) result.add(map(rs));
+            return result;
+        } catch (SQLException e) {
+            throw new DatabaseException("Could not list accounts", e);
+        }
     }
 
     public Optional<Account> findById(long id) {
-        return Optional.ofNullable(accounts.get(id));
+        try (Connection c = db.getConnection()) {
+            return findById(c, id);
+        } catch (SQLException e) {
+            throw new DatabaseException("Could not read account " + id, e);
+        }
     }
 
-    public synchronized Account create(Account input) {
-        Account saved = input.withId(nextId.getAndIncrement(), Instant.now());
-        accounts.put(saved.id(), saved);
-        return saved;
+    public Account create(Account input) {
+        BigDecimal balance = input.balance() == null ? BigDecimal.ZERO : input.balance();
+        try (Connection c = db.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO accounts (owner, balance, created_at) VALUES (?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, input.owner());
+            ps.setBigDecimal(2, balance);
+            ps.setObject(3, now());
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return findById(c, keys.getLong(1)).orElseThrow();
+            }
+        } catch (SQLException e) {
+            throw new DatabaseException("Could not create account", e);
+        }
     }
 
-    public synchronized Optional<Account> update(long id, Account input) {
-        return Optional.ofNullable(accounts.computeIfPresent(id,
-                (k, existing) -> new Account(id, input.owner(),
-                        input.balance() == null ? existing.balance() : input.balance(),
-                        existing.createdAt())));
+    public Optional<Account> update(long id, Account input) {
+        try (Connection c = db.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE accounts SET owner = ?, balance = COALESCE(?, balance) WHERE id = ?")) {
+            ps.setString(1, input.owner());
+            ps.setBigDecimal(2, input.balance());
+            ps.setLong(3, id);
+            return ps.executeUpdate() == 0 ? Optional.empty() : findById(c, id);
+        } catch (SQLException e) {
+            throw new DatabaseException("Could not update account " + id, e);
+        }
     }
 
-    public synchronized boolean delete(long id) {
-        return accounts.remove(id) != null;
+    public boolean delete(long id) {
+        try (Connection c = db.getConnection();
+             PreparedStatement ps = c.prepareStatement("DELETE FROM accounts WHERE id = ?")) {
+            ps.setLong(1, id);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DatabaseException("Could not delete account " + id, e);
+        }
     }
 
     /**
-     * Moves {@code amount} from one account to another and stores the transaction.
-     * The transaction is stored before the balances change, so if storing it fails,
-     * no money moves; a failed transfer stores no transaction.
+     * Moves {@code amount} from one account to another, on the caller's connection, so it is
+     * part of the caller's database transaction. Both rows are locked (lowest id first, so two
+     * opposite transfers can't deadlock) until the caller commits or rolls back.
      *
      * @return the source and destination accounts with their new balances, in that order
      * @throws TransferException 404 if an account is missing, 409 if funds are insufficient
      */
-    public synchronized List<Account> transfer(long fromId, long toId, BigDecimal amount) {
-        Account from = accounts.get(fromId);
+    public List<Account> transfer(Connection c, long fromId, long toId, BigDecimal amount) throws SQLException {
+        Account from = null;
+        Account to = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + COLUMNS + " FROM accounts WHERE id IN (?, ?) ORDER BY id FOR UPDATE")) {
+            ps.setLong(1, fromId);
+            ps.setLong(2, toId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Account a = map(rs);
+                    if (a.id() == fromId) from = a;
+                    else to = a;
+                }
+            }
+        }
         if (from == null) throw new TransferException(404, "Account " + fromId + " not found");
-        Account to = accounts.get(toId);
         if (to == null) throw new TransferException(404, "Account " + toId + " not found");
         if (from.balance().compareTo(amount) < 0) {
             throw new TransferException(409, "Insufficient funds in account " + fromId);
@@ -67,9 +117,35 @@ public class AccountRepository {
 
         Account newFrom = new Account(from.id(), from.owner(), from.balance().subtract(amount), from.createdAt());
         Account newTo = new Account(to.id(), to.owner(), to.balance().add(amount), to.createdAt());
-        transactions.record(fromId, toId, amount);
-        accounts.put(fromId, newFrom);
-        accounts.put(toId, newTo);
+        try (PreparedStatement ps = c.prepareStatement("UPDATE accounts SET balance = ? WHERE id = ?")) {
+            for (Account a : List.of(newFrom, newTo)) {
+                ps.setBigDecimal(1, a.balance());
+                ps.setLong(2, a.id());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
         return List.of(newFrom, newTo);
+    }
+
+    private Optional<Account> findById(Connection c, long id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT " + COLUMNS + " FROM accounts WHERE id = ?")) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        }
+    }
+
+    private static Account map(ResultSet rs) throws SQLException {
+        return new Account(
+                rs.getLong("id"),
+                rs.getString("owner"),
+                rs.getBigDecimal("balance"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    }
+
+    static OffsetDateTime now() {
+        return OffsetDateTime.ofInstant(Instant.now(), ZoneOffset.UTC);
     }
 }

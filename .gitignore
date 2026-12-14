@@ -37,3 +37,8 @@ build/
 
 ### Mac OS ###
 .DS_Store
+### Local H2 database files ###
+data/
+
+### Call log ###
+logs/
